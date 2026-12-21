@@ -1,6 +1,6 @@
 import marimo
 
-__generated_with = "0.26.1"
+__generated_with = "0.25.2"
 app = marimo.App(width="full")
 
 
@@ -13,8 +13,9 @@ def _():
     from pathlib import Path
     import random
     from scipy.cluster.vq import kmeans, vq
+    import csv
 
-    return Path, cv2, kmeans, mo, np, plt, random, vq
+    return Path, csv, cv2, kmeans, mo, np, plt, random, vq
 
 
 @app.cell(hide_code=True)
@@ -24,6 +25,7 @@ def _(mo):
 
     Christian Ainis (bwp179), Valerio Siniscalco (tdz504), Pavel Dohnal (gbd830), Lennart Moritz Reh (rqj141)
     """)
+    return
 
 
 @app.cell(hide_code=True)
@@ -34,6 +36,7 @@ def _(mo):
     The images are the Caltech-101 dataset, in `data/101_ObjectCategories/` with
     one folder per category. `python download_data.py` fetches them.
     """)
+    return
 
 
 @app.cell
@@ -69,6 +72,7 @@ def _(mo):
 
     All numbers of the pipeline are set here: the random seed, the number of categories and images, the size of the descriptor subset, and the values of k to compare. To extend the experiment, for example to 20 categories, change them only in this cell.
     """)
+    return
 
 
 @app.cell
@@ -97,6 +101,7 @@ def _(mo):
 
     Start with 4 to 5 categories and about 10 training images each, then extend to around 20 categories. Training and test sets have equal size and share no image.
     """)
+    return
 
 
 @app.cell
@@ -158,6 +163,7 @@ def _(
     examples_fig.tight_layout()
     examples_fig.savefig(FIG_DIR / "example_images.png", dpi=200) # save the figure for the report
     examples_fig
+    return
 
 
 @app.cell(hide_code=True)
@@ -167,6 +173,7 @@ def _(mo):
 
     Extract SIFT descriptors from the training images, concatenate them with one descriptor per row, and run k-means on a subset. Try a few values of k: 200 to 500 for about 5 categories, 500 to 2000 for more. Then assign each training descriptor to its closest centre and form the bag of words of each training image.
     """)
+    return
 
 
 @app.cell(hide_code=True)
@@ -174,6 +181,7 @@ def _(mo):
     mo.md("""
     ### 2.1 SIFT descriptors
     """)
+    return
 
 
 @app.cell
@@ -217,7 +225,8 @@ def _(FIG_DIR, cv2, plt, sift, train_images):
     keypoints_fig.suptitle("Detected SIFT keypoints in two example training images", fontweight="bold")
     keypoints_fig.tight_layout()
     keypoints_fig.savefig(FIG_DIR / "keypoints.png", dpi=200) # save the figure for the report
-    keypoints_fig 
+    keypoints_fig
+    return
 
 
 @app.cell
@@ -282,6 +291,7 @@ def _(
     descriptors_fig.tight_layout()
     descriptors_fig.savefig(FIG_DIR / "descriptors_per_category.png", dpi=200) # save the figure for the report
     descriptors_fig
+    return
 
 
 @app.cell(hide_code=True)
@@ -289,6 +299,7 @@ def _(mo):
     mo.md("""
     ### 2.2 Codebooks
     """)
+    return
 
 
 @app.cell
@@ -330,6 +341,7 @@ def _(FIG_DIR, K_VALUES, distortions, plt):
     distortion_fig.tight_layout()
     distortion_fig.savefig(FIG_DIR / "distortion.png", dpi=200) # save the figure for the report
     distortion_fig
+    return
 
 
 @app.cell
@@ -406,6 +418,7 @@ def _(
     visual_words_fig.tight_layout()
     visual_words_fig.savefig(FIG_DIR / "visual_words.png", dpi=200) # save the figure for the report
     visual_words_fig
+    return
 
 
 @app.cell(hide_code=True)
@@ -413,6 +426,7 @@ def _(mo):
     mo.md("""
     ### 2.3 Bag of words
     """)
+    return
 
 
 @app.cell
@@ -467,6 +481,7 @@ def _(FIG_DIR, IMAGES_PER_SET, K_VALUES, histograms, plt, train_images):
     histogram_fig.tight_layout()
     histogram_fig.savefig(FIG_DIR / "histograms.png", dpi=200) # save the figure for the report
     histogram_fig
+    return
 
 
 @app.cell(hide_code=True)
@@ -476,11 +491,131 @@ def _(mo):
 
     For each test image: SIFT descriptors, closest codebook centre, word histogram. Build and save a table with the file name, the true category, training or test set, and the bag of words of every image; the retrieval experiments reuse it.
     """)
+    return
 
 
 @app.cell
-def _():
-    # TODO
+def _(
+    DATA_DIR,
+    K_VALUES,
+    Path,
+    bag_of_words,
+    codebooks,
+    csv,
+    extract_descriptors,
+    histograms,
+    np,
+    test_images,
+    train_images,
+):
+    # Extract SIFT descriptors from all test images.
+    # We only need to do this once, since the descriptors are independent of the codebook size.
+    test_descriptors = []
+
+    for _path, _category, _image in test_images:
+        _descriptors = extract_descriptors(_image)
+        test_descriptors.append(_descriptors)
+
+    # Create an index for each codebook size.
+    # Each index contains both training and test images.
+    index_tables = {}
+    test_histograms = {}
+
+    for _k in K_VALUES:
+
+        # Convert the SIFT descriptors of each test image into a Bag-of-Visual-Words histogram.
+        _image_histograms = []
+
+        for _descriptors in test_descriptors:
+            _histogram = bag_of_words(
+                _descriptors, codebooks[_k]
+            )
+            _image_histograms.append(_histogram)
+
+        # Store the test histograms for later retrieval.
+        test_histograms[_k] = np.vstack(_image_histograms)
+
+        # Combine the training and test histograms.
+        # The training histograms have already been calculated during codebook generation.
+        _all_histograms = np.vstack((
+            histograms[_k],
+            test_histograms[_k]
+        ))
+
+        # Create metadata for all images.
+        _metadata = []
+        for _path, _category, _image in train_images:
+            _metadata.append({
+                "filename": str(_path.relative_to(DATA_DIR)),
+                "category": _category,
+                "split": "train"
+            })
+        for _path, _category, _image in test_images:
+            _metadata.append({
+                "filename": str(_path.relative_to(DATA_DIR)),
+                "category": _category,
+                "split": "test"
+            })
+
+        # Combine the metadata and BoW histograms into one index.
+        index_tables[_k] = {
+            "metadata": _metadata,
+            "histograms": _all_histograms
+        }
+
+        # Print the dimensions of the resulting index.
+        print(
+            f"k={_k}: {_all_histograms.shape} "
+            f"| Train: {len(train_images)} "
+            f"| Test: {len(test_images)}"
+        )
+
+    # Save the complete indexes as CSV files for later use.
+    OUTPUT_DIR = Path(__file__).parent / "results"
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+    for _k in K_VALUES:
+        # Create a CSV file for the current codebook size.
+        _output_file = OUTPUT_DIR / f"index_k{_k}.csv"
+        # Define the column names: metadata followed by visual words.
+        _header = (
+            ["filename", "category", "split"]
+            + [f"word_{i}" for i in range(_k)]
+        )
+        with open(_output_file, "w", newline="") as _file:
+            _writer = csv.writer(_file)
+
+            # Write the column names.
+            _writer.writerow(_header)
+            # Write metadata and the corresponding BoW histogram together in the same row for each image.
+            for _metadata, _histogram in zip(
+                index_tables[_k]["metadata"],
+                index_tables[_k]["histograms"]
+            ):
+                _writer.writerow([
+                    _metadata["filename"],
+                    _metadata["category"],
+                    _metadata["split"],
+                    *_histogram
+                ])
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### 3.1 Indexing implementation
+
+    After generating the codebooks, we index both the training and test images using the Bag-of-Visual-Words representation.
+
+    First, SIFT descriptors are extracted from each test image and assigned to the nearest visual words using the previously generated codebooks. This produces a BoW histogram for each test image, while the training histograms are reused from the codebook generation step.
+
+    The training and test histograms are then combined with their corresponding metadata (filename, category, and split) to create a complete index for each codebook size.
+
+    Each index is saved as a CSV file in the `results/` directory. Each file contains 400 images (200 training and 200 test images), with three metadata columns followed by one column per visual word. The histogram values represent the number of local SIFT descriptors assigned to each visual word.
+
+    The final shapes of the output CSV is (401 x k+3) due to +1 header row, and +3 columns about metadata (filename, category, split).
+    """)
     return
 
 
@@ -491,6 +626,7 @@ def _(mo):
 
     Some of: common words, tf-idf similarity, Bhattacharyya distance or Kullback-Leibler divergence. Argue for the choice or report how the results differ.
     """)
+    return
 
 
 @app.cell
@@ -506,6 +642,7 @@ def _(mo):
 
     The queries are the training images. Report the mean reciprocal rank and how often, in percent, the correct category is in the top 3.
     """)
+    return
 
 
 @app.cell
@@ -521,6 +658,7 @@ def _(mo):
 
     The queries are the test images; otherwise the same as experiment 1, with the same two measures.
     """)
+    return
 
 
 @app.cell
