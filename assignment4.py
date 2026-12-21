@@ -630,8 +630,108 @@ def _(mo):
 
 
 @app.cell
-def _():
-    # TODO
+def _(K_VALUES, histograms, np, train_images):
+    # Calculate IDF weights for each codebook size.
+    # Only training images are used to avoid information leakage from the test set.
+    idf_weights = {}
+
+    for _k in K_VALUES:
+        # Count how many training images contain each visual word.
+        _document_frequency = np.count_nonzero(
+            histograms[_k] > 0, axis=0
+        )
+        # Number of training images.
+        _n_documents = len(train_images)
+        # Calculate inverse document frequency with smoothing.
+        _idf = np.log(
+            (_n_documents + 1) / (_document_frequency + 1)
+        ) + 1
+        idf_weights[_k] = _idf
+
+    # 1. Common words similarity (using histogram intersection).
+    def common_words_similarity(query_histogram, gallery_histograms):
+
+        # Normalize histograms so images with more SIFT descriptors do not automatically receive higher similarity scores.
+        _query_sum = query_histogram.sum()
+        _gallery_sums = gallery_histograms.sum(axis=1)
+
+        if _query_sum == 0:
+            return np.zeros(len(gallery_histograms))
+
+        _query_normalized = query_histogram / _query_sum
+
+        _gallery_normalized = np.divide(
+            gallery_histograms,
+            _gallery_sums[:, np.newaxis],
+            out=np.zeros_like(gallery_histograms, dtype=float),
+            where=_gallery_sums[:, np.newaxis] > 0
+        )
+
+        # Histogram intersection: sum the minimum frequency of each visual word shared by the query and gallery image.
+        _similarities = np.minimum(
+            _query_normalized,
+            _gallery_normalized
+        ).sum(axis=1)
+
+        return _similarities
+
+    # 2. TF-IDF similarity (using cosine similarity).
+    def tf_idf_similarity(query_histogram, gallery_histograms, idf):
+        # Normalize the histograms to obtain term frequencies.
+        _query_sum = query_histogram.sum()
+        _gallery_sums = gallery_histograms.sum(axis=1)
+
+        if _query_sum == 0:
+            return np.zeros(len(gallery_histograms))
+
+        _query_tf = query_histogram / _query_sum
+
+        _gallery_tf = np.divide(
+            gallery_histograms,
+            _gallery_sums[:, np.newaxis],
+            out=np.zeros_like(gallery_histograms, dtype=float),
+            where=_gallery_sums[:, np.newaxis] > 0
+        )
+
+        # Multiply term frequencies by inverse document frequency.
+        _query_tfidf = _query_tf * idf
+        _gallery_tfidf = _gallery_tf * idf
+
+        # Calculate cosine similarity between the query and gallery images.
+        _query_norm = np.linalg.norm(_query_tfidf)
+        _gallery_norms = np.linalg.norm(_gallery_tfidf, axis=1)
+
+        _similarities = np.divide(
+            _gallery_tfidf @ _query_tfidf,
+            _gallery_norms * _query_norm,
+            out=np.zeros(len(gallery_histograms)),
+            where=(_gallery_norms * _query_norm) > 0
+        )
+        return _similarities
+
+    # Ensuring that IDF weights were generated for every codebook size.
+    for _k in K_VALUES:
+        print(f"k={_k}: IDF weights shape: {idf_weights[_k].shape}")
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### 4.1 Implementation of Similarity Measures
+
+    Two similarity measures are implemented to compare the Bag-of-Visual-Words (BoW) histograms:
+    1. Common Words (Histogram Intersection)
+    2. TF-IDF Similarity (Cosine Similarity)
+
+    The Common Words measure compares the normalized frequency of visual words shared between two images. Histogram intersection calculates the sum of the minimum frequency for each visual word, resulting in a similarity score between 0 and 1. This is a straightforward way of measuring how much visual information two images have in common.
+
+    The TF-IDF measure gives greater importance to visual words that appear in fewer images, as these may be more useful for distinguishing between image categories. Term Frequency (TF) represents the normalized occurrence of each visual word within an image, while Inverse Document Frequency (IDF) reduces the importance of words appearing across many images. Cosine similarity is then used to compare the resulting TF-IDF vectors.
+
+    Both measures use normalized histograms to reduce the influence of differences in the number of SIFT descriptors extracted from individual images. IDF weights are calculated using the training images only, avoiding the use of test-set information when determining word importance.
+
+    The two measures were chosen to provide complementary approaches to image comparison: Histogram Intersection focuses on shared visual-word frequencies, while TF-IDF accounts for how distinctive each visual word is across the dataset.
+    """)
     return
 
 
